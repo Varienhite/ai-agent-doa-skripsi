@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenAI, Type } from '@google/genai';
 import { prisma } from '@/lib/prisma';
+import { getErrorMessage } from '@/lib/prayer';
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
@@ -91,10 +92,10 @@ export async function POST(req: NextRequest) {
       success: true,
       recommendation: savedRecommendation,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Sermon Generator Error:', error);
     return NextResponse.json(
-      { error: 'Gagal menghasilkan rekomendasi khotbah.', detail: error.message },
+      { error: 'Gagal menghasilkan rekomendasi khotbah.', detail: getErrorMessage(error) },
       { status: 500 }
     );
   }

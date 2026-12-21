@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenAI, Type, FunctionDeclaration } from '@google/genai';
-import crypto from 'crypto';
-import { prisma } from '@/lib/prisma';
+import type { PrayerRequest } from '@prisma/client';
+import {
+  DEFAULT_WHATSAPP_REPLY,
+  getErrorMessage,
+  normalizeCategory,
+  normalizeUrgency,
+  savePrayerWithOptionalAlert,
+} from '@/lib/prayer';
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
@@ -44,11 +50,6 @@ const notifDaruratTool: FunctionDeclaration = {
   },
 };
 
-// Fungsi hashing nomor telepon agar tidak ada nomor WA mentah tersimpan di DB
-function hashPhoneNumber(phone: string): string {
-  return crypto.createHash('sha256').update(phone.trim()).digest('hex').substring(0, 16);
-}
-
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -60,8 +61,6 @@ export async function POST(req: NextRequest) {
     if (!message || typeof message !== 'string') {
       return NextResponse.json({ error: 'Pesan WhatsApp tidak valid atau kosong.' }, { status: 400 });
     }
-
-    const senderHash = hashPhoneNumber(sender);
 
     // Panggil AI Agent dengan model aktif gemini-3.5-flash-lite
     const response = await ai.models.generateContent({
@@ -77,58 +76,46 @@ Aturan kerja wajib:
       },
     });
 
-    let savedPrayerId: string | null = null;
     let emergencyTriggered = false;
-    let agentAnalysis: any = null;
+    let agentAnalysis: PrayerRequest | null = null;
 
     // Eksekusi otonom berdasarkan tool yang dipilih AI Agent
     if (response.functionCalls && response.functionCalls.length > 0) {
-      // 1. Proses simpanPermohonanDoa terlebih dahulu agar mendapat ID record
       const saveCall = response.functionCalls.find((c) => c.name === 'simpanPermohonanDoa');
+      const alertCall = response.functionCalls.find((c) => c.name === 'kirimNotifikasiDaruratPendeta');
+
       if (saveCall) {
         const args = saveCall.args as {
-          kategori: string;
-          urgensi: string;
-          ringkasanAnonim: string;
+          kategori?: string;
+          urgensi?: string;
+          ringkasanAnonim?: string;
         };
+        const alertArgs = alertCall?.args as { alasanDarurat?: string } | undefined;
 
-        const created = await prisma.prayerRequest.create({
-          data: {
-            senderHash,
-            category: args.kategori,
-            urgency: args.urgensi,
-            anonymizedText: args.ringkasanAnonim,
-          },
+        const saved = await savePrayerWithOptionalAlert({
+          sender: String(sender),
+          category: normalizeCategory(args.kategori),
+          urgency: normalizeUrgency(args.urgensi),
+          anonymizedText: args.ringkasanAnonim || message,
+          isEmergency: Boolean(alertCall),
+          emergencyReason: alertArgs?.alasanDarurat ?? null,
         });
 
-        savedPrayerId = created.id;
-        agentAnalysis = created;
-      }
-
-      // 2. Proses kirimNotifikasiDaruratPendeta jika dipanggil oleh AI Agent
-      const alertCall = response.functionCalls.find((c) => c.name === 'kirimNotifikasiDaruratPendeta');
-      if (alertCall && savedPrayerId) {
-        const alertArgs = alertCall.args as { alasanDarurat: string };
-        await prisma.emergencyAlert.create({
-          data: {
-            prayerRequestId: savedPrayerId,
-            reason: alertArgs.alasanDarurat,
-          },
-        });
-        emergencyTriggered = true;
+        agentAnalysis = saved.prayer;
+        emergencyTriggered = saved.emergencyTriggered;
       }
     }
 
     return NextResponse.json({
       success: true,
-      replyToWhatsApp: response.text || 'Shalom, permohonan doa Anda telah kami terima dan dicatat untuk didoakan tim pastoral.',
+      replyToWhatsApp: response.text || DEFAULT_WHATSAPP_REPLY,
       analysis: agentAnalysis,
       emergencyTriggered,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Webhook AI Agent Error:', error);
     return NextResponse.json(
-      { error: 'Terjadi kesalahan pada AI Agent.', detail: error.message },
+      { error: 'Terjadi kesalahan pada AI Agent.', detail: getErrorMessage(error) },
       { status: 500 }
     );
   }

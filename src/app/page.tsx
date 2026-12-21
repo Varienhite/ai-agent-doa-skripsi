@@ -42,25 +42,38 @@ export default function PastoralAIAgentDashboard() {
   const [alerts, setAlerts] = useState<EmergencyAlert[]>([]);
   const [latestSermon, setLatestSermon] = useState<SermonRecommendation | null>(null);
   const [categoryStats, setCategoryStats] = useState<Record<string, number>>({});
+  const [n8nConfigured, setN8nConfigured] = useState<boolean | null>(null);
 
   // State untuk Simulator Input WhatsApp
   const [waSender, setWaSender] = useState('+6281234567890');
   const [waMessage, setWaMessage] = useState('');
   const [waReply, setWaReply] = useState<string | null>(null);
   const [sendingWa, setSendingWa] = useState(false);
+  const [useFallbackMode, setUseFallbackMode] = useState(false);
 
   // State untuk Generator Khotbah & Loading
   const [generatingSermon, setGeneratingSermon] = useState(false);
   const [loadingData, setLoadingData] = useState(true);
 
-  const fetchDashboardData = async () => {
+  const applyDashboardPayload = (data: {
+    prayers?: PrayerRequest[];
+    alerts?: EmergencyAlert[];
+    latestSermon?: SermonRecommendation | null;
+    categoryStats?: Record<string, number>;
+    n8nConfigured?: boolean;
+  }) => {
+    if (data.prayers) setPrayers(data.prayers);
+    if (data.alerts) setAlerts(data.alerts);
+    if (data.latestSermon !== undefined) setLatestSermon(data.latestSermon);
+    if (data.categoryStats) setCategoryStats(data.categoryStats);
+    if (typeof data.n8nConfigured === 'boolean') setN8nConfigured(data.n8nConfigured);
+  };
+
+  const refreshDashboardData = async () => {
     try {
       const res = await fetch('/api/dashboard');
       const data = await res.json();
-      if (data.prayers) setPrayers(data.prayers);
-      if (data.alerts) setAlerts(data.alerts);
-      if (data.latestSermon) setLatestSermon(data.latestSermon);
-      if (data.categoryStats) setCategoryStats(data.categoryStats);
+      applyDashboardPayload(data);
     } catch (err) {
       console.error('Gagal memuat data dashboard:', err);
     } finally {
@@ -69,10 +82,31 @@ export default function PastoralAIAgentDashboard() {
   };
 
   useEffect(() => {
-    fetchDashboardData();
+    let ignore = false;
+
+    const loadInitialDashboard = async () => {
+      try {
+        const res = await fetch('/api/dashboard');
+        const data = await res.json();
+        if (!ignore) {
+          applyDashboardPayload(data);
+        }
+      } catch (err) {
+        console.error('Gagal memuat data dashboard:', err);
+      } finally {
+        if (!ignore) {
+          setLoadingData(false);
+        }
+      }
+    };
+
+    void loadInitialDashboard();
+    return () => {
+      ignore = true;
+    };
   }, []);
 
-  // Kirim simulasi pesan WA ke AI Agent
+  // Kirim simulasi pesan WA ke Webhook n8n (atau fallback AI Next.js)
   const handleSendWhatsApp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!waMessage.trim()) return;
@@ -80,8 +114,10 @@ export default function PastoralAIAgentDashboard() {
     setSendingWa(true);
     setWaReply(null);
 
+    const targetEndpoint = useFallbackMode ? '/api/webhook/whatsapp' : '/api/simulator';
+
     try {
-      const res = await fetch('/api/webhook/whatsapp', {
+      const res = await fetch(targetEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sender: waSender, message: waMessage }),
@@ -91,11 +127,12 @@ export default function PastoralAIAgentDashboard() {
       if (data.success) {
         setWaReply(data.replyToWhatsApp);
         setWaMessage('');
-        await fetchDashboardData();
+        await refreshDashboardData();
       } else {
-        alert(data.error || 'Gagal memproses pesan.');
+        const detailText = data.detail ? `\n\nDetail: ${data.detail}` : '';
+        alert((data.error || 'Gagal memproses pesan.') + detailText);
       }
-    } catch (err) {
+    } catch {
       alert('Terjadi kesalahan jaringan saat menghubungi AI Agent.');
     } finally {
       setSendingWa(false);
@@ -118,7 +155,7 @@ export default function PastoralAIAgentDashboard() {
       } else {
         alert(data.error || 'Gagal membuat rekomendasi khotbah.');
       }
-    } catch (err) {
+    } catch {
       alert('Gagal menghubungi AI Agent Khotbah.');
     } finally {
       setGeneratingSermon(false);
@@ -133,7 +170,7 @@ export default function PastoralAIAgentDashboard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, type }),
       });
-      await fetchDashboardData();
+      await refreshDashboardData();
     } catch (err) {
       console.error(err);
     }
@@ -169,8 +206,14 @@ export default function PastoralAIAgentDashboard() {
           </div>
           <div className="flex items-center gap-3">
             <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-neutral-900 text-white">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              Agent Aktif (Gemini 3.5 Flash-Lite)
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  n8nConfigured === false ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'
+                }`}
+              />
+              {n8nConfigured === false
+                ? 'n8n Webhook Belum Diset'
+                : 'AI Agent n8n Terhubung'}
             </span>
           </div>
         </div>
@@ -273,8 +316,28 @@ export default function PastoralAIAgentDashboard() {
                   disabled={sendingWa}
                   className="w-full py-2.5 px-4 bg-neutral-950 text-white text-sm font-semibold rounded-lg hover:bg-neutral-800 disabled:opacity-50 transition"
                 >
-                  {sendingWa ? 'AI Agent Sedang Memproses...' : 'Kirim ke Webhook AI Agent'}
+                  {sendingWa
+                    ? 'AI Agent Sedang Memproses...'
+                    : useFallbackMode
+                      ? 'Kirim ke AI Agent Lokal (Cadangan)'
+                      : 'Kirim ke Webhook AI Agent n8n'}
                 </button>
+
+                <label className="flex items-center gap-2 text-xs text-neutral-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={useFallbackMode}
+                    onChange={(e) => setUseFallbackMode(e.target.checked)}
+                    className="rounded border-neutral-300 text-neutral-900 focus:ring-neutral-900"
+                  />
+                  Gunakan mode cadangan AI Next.js (tanpa lewat n8n)
+                </label>
+
+                {!useFallbackMode && n8nConfigured === false && (
+                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                    Environment <code>N8N_WEBHOOK_URL</code> belum diset di server (.env / Vercel). Isi URL Webhook n8n atau centang mode cadangan di atas untuk tes langsung.
+                  </p>
+                )}
               </form>
 
               {/* Balasan Otomatis ke WhatsApp */}
