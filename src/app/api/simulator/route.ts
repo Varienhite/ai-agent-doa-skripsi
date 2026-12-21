@@ -35,6 +35,12 @@ function extractReplyFromN8n(data: unknown, rawText: string): string {
   return DEFAULT_WHATSAPP_REPLY;
 }
 
+export async function GET() {
+  return NextResponse.json({
+    n8nConfigured: Boolean(process.env.N8N_WEBHOOK_URL?.trim()),
+  });
+}
+
 export async function POST(req: NextRequest) {
   const webhookUrl = process.env.N8N_WEBHOOK_URL?.trim();
   if (!webhookUrl) {

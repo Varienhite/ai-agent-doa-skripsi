@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
+import PastoralHeader from '@/components/PastoralHeader';
 
 interface PrayerRequest {
   id: string;
@@ -44,16 +46,10 @@ export default function PastoralAIAgentDashboard() {
   const [categoryStats, setCategoryStats] = useState<Record<string, number>>({});
   const [n8nConfigured, setN8nConfigured] = useState<boolean | null>(null);
 
-  // State untuk Simulator Input WhatsApp
-  const [waSender, setWaSender] = useState('+6281234567890');
-  const [waMessage, setWaMessage] = useState('');
-  const [waReply, setWaReply] = useState<string | null>(null);
-  const [sendingWa, setSendingWa] = useState(false);
-  const [useFallbackMode, setUseFallbackMode] = useState(false);
-
   // State untuk Generator Khotbah & Loading
   const [generatingSermon, setGeneratingSermon] = useState(false);
   const [loadingData, setLoadingData] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const applyDashboardPayload = (data: {
     prayers?: PrayerRequest[];
@@ -70,6 +66,7 @@ export default function PastoralAIAgentDashboard() {
   };
 
   const refreshDashboardData = async () => {
+    setRefreshing(true);
     try {
       const res = await fetch('/api/dashboard');
       const data = await res.json();
@@ -78,6 +75,7 @@ export default function PastoralAIAgentDashboard() {
       console.error('Gagal memuat data dashboard:', err);
     } finally {
       setLoadingData(false);
+      setRefreshing(false);
     }
   };
 
@@ -106,39 +104,6 @@ export default function PastoralAIAgentDashboard() {
     };
   }, []);
 
-  // Kirim simulasi pesan WA ke Webhook n8n (atau fallback AI Next.js)
-  const handleSendWhatsApp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!waMessage.trim()) return;
-
-    setSendingWa(true);
-    setWaReply(null);
-
-    const targetEndpoint = useFallbackMode ? '/api/webhook/whatsapp' : '/api/simulator';
-
-    try {
-      const res = await fetch(targetEndpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sender: waSender, message: waMessage }),
-      });
-      const data = await res.json();
-
-      if (data.success) {
-        setWaReply(data.replyToWhatsApp);
-        setWaMessage('');
-        await refreshDashboardData();
-      } else {
-        const detailText = data.detail ? `\n\nDetail: ${data.detail}` : '';
-        alert((data.error || 'Gagal memproses pesan.') + detailText);
-      }
-    } catch {
-      alert('Terjadi kesalahan jaringan saat menghubungi AI Agent.');
-    } finally {
-      setSendingWa(false);
-    }
-  };
-
   // Jalankan AI Agent Analisis Khotbah
   const handleGenerateSermon = async () => {
     setGeneratingSermon(true);
@@ -153,7 +118,8 @@ export default function PastoralAIAgentDashboard() {
       if (data.success) {
         setLatestSermon(data.recommendation);
       } else {
-        alert(data.error || 'Gagal membuat rekomendasi khotbah.');
+        const detailText = data.detail ? `\n\nDetail: ${data.detail}` : '';
+        alert((data.error || 'Gagal membuat rekomendasi khotbah.') + detailText);
       }
     } catch {
       alert('Gagal menghubungi AI Agent Khotbah.');
@@ -176,48 +142,9 @@ export default function PastoralAIAgentDashboard() {
     }
   };
 
-  const presetMessages = [
-    {
-      label: 'Kasus Ekonomi',
-      text: 'Shalom tim doa, saya Andi. Tolong doakan usaha warung makan saya yang bulan ini sepi sekali, pemasukan turun drastis sampai bingung bayar kontrakan.',
-    },
-    {
-      label: 'Kasus Kritis (ICU)',
-      text: 'Shalom pak pendeta, tolong doakan mama saya Ibu Suryani yang barusan masuk ruang ICU karena serangan jantung mendadak. Kami sekeluarga panik sekali.',
-    },
-    {
-      label: 'Kesehatan Mental',
-      text: 'Kak, tolong doakan aku dong. Akhir-akhir ini aku sering overthinking, susah tidur, dan cemas banget mikirin masa depan setelah lulus kuliah.',
-    },
-  ];
-
   return (
     <div className="min-h-screen bg-neutral-50 text-neutral-900 font-sans">
-      {/* Header */}
-      <header className="border-b border-neutral-200 bg-white">
-        <div className="max-w-7xl mx-auto px-6 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-neutral-500">
-              Sistem Analisis Pastoral & Rekomendasi Khotbah
-            </p>
-            <h1 className="text-2xl font-bold tracking-tight text-neutral-950 mt-0.5">
-              Pastoral AI Agent Dashboard
-            </h1>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-neutral-900 text-white">
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  n8nConfigured === false ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'
-                }`}
-              />
-              {n8nConfigured === false
-                ? 'n8n Webhook Belum Diset'
-                : 'AI Agent n8n Terhubung'}
-            </span>
-          </div>
-        </div>
-      </header>
+      <PastoralHeader activePage="dashboard" n8nConfigured={n8nConfigured} />
 
       <main className="max-w-7xl mx-auto px-6 py-8 space-y-8">
         {/* Banner Peringatan Darurat Pastoral */}
@@ -252,107 +179,10 @@ export default function PastoralAIAgentDashboard() {
           </section>
         )}
 
-        {/* Grid Utama: Simulator WA (Kiri) + Statistik & Daftar Doa (Kanan) */}
+        {/* Grid Utama: Statistik & Pintasan Simulator (Kiri) + Daftar Doa (Kanan) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-          {/* Kolom Kiri: Simulator Webhook WhatsApp */}
-          <div className="lg:col-span-5 space-y-6">
-            <div className="bg-white border border-neutral-200 rounded-xl p-6 shadow-sm">
-              <h2 className="text-base font-bold text-neutral-950">
-                Simulasi Pesan Masuk WhatsApp
-              </h2>
-              <p className="text-xs text-neutral-500 mt-1">
-                Uji bagaimana AI Agent menyensor identitas, mengklasifikasi kategori, dan menentukan urgensi secara otomatis.
-              </p>
-
-              {/* Preset Cepat untuk Demo Sidang */}
-              <div className="mt-4">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
-                  Contoh Pesan Cepat:
-                </span>
-                <div className="flex flex-wrap gap-2 mt-1.5">
-                  {presetMessages.map((preset, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setWaMessage(preset.text)}
-                      className="text-xs px-2.5 py-1 rounded border border-neutral-300 bg-neutral-50 hover:bg-neutral-200 text-neutral-800 transition"
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <form onSubmit={handleSendWhatsApp} className="mt-4 space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-800 mb-1">
-                    Nomor Pengirim (Akan di-Hash SHA-256)
-                  </label>
-                  <input
-                    type="text"
-                    value={waSender}
-                    onChange={(e) => setWaSender(e.target.value)}
-                    className="w-full px-3 py-2 text-sm text-neutral-950 bg-white border border-neutral-300 rounded-lg focus:outline-none focus:border-neutral-900"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-800 mb-1">
-                    Isi Permohonan Doa Jemaat
-                  </label>
-                  <textarea
-                    rows={4}
-                    value={waMessage}
-                    onChange={(e) => setWaMessage(e.target.value)}
-                    placeholder="Ketik permohonan doa jemaat (boleh mencantumkan nama untuk menguji fitur anonimisasi)..."
-                    className="w-full px-3 py-2 text-sm text-neutral-950 bg-white border border-neutral-300 rounded-lg focus:outline-none focus:border-neutral-900"
-                    required
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={sendingWa}
-                  className="w-full py-2.5 px-4 bg-neutral-950 text-white text-sm font-semibold rounded-lg hover:bg-neutral-800 disabled:opacity-50 transition"
-                >
-                  {sendingWa
-                    ? 'AI Agent Sedang Memproses...'
-                    : useFallbackMode
-                      ? 'Kirim ke AI Agent Lokal (Cadangan)'
-                      : 'Kirim ke Webhook AI Agent n8n'}
-                </button>
-
-                <label className="flex items-center gap-2 text-xs text-neutral-600 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={useFallbackMode}
-                    onChange={(e) => setUseFallbackMode(e.target.checked)}
-                    className="rounded border-neutral-300 text-neutral-900 focus:ring-neutral-900"
-                  />
-                  Gunakan mode cadangan AI Next.js (tanpa lewat n8n)
-                </label>
-
-                {!useFallbackMode && n8nConfigured === false && (
-                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                    Environment <code>N8N_WEBHOOK_URL</code> belum diset di server (.env / Vercel). Isi URL Webhook n8n atau centang mode cadangan di atas untuk tes langsung.
-                  </p>
-                )}
-              </form>
-
-              {/* Balasan Otomatis ke WhatsApp */}
-              {waReply && (
-                <div className="mt-5 p-4 rounded-lg bg-neutral-100 border border-neutral-300">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-600">
-                    Balasan Otomatis Terkirim ke WA Jemaat:
-                  </p>
-                  <p className="text-sm text-neutral-900 mt-1.5 leading-relaxed">
-                    &ldquo;{waReply}&rdquo;
-                  </p>
-                </div>
-              )}
-            </div>
-
+          {/* Kolom Kiri: Statistik Kategori + Pintasan Simulator */}
+          <div className="lg:col-span-4 space-y-6">
             {/* Statistik Kategori */}
             <div className="bg-white border border-neutral-200 rounded-xl p-6 shadow-sm">
               <h2 className="text-base font-bold text-neutral-950 mb-4">
@@ -381,12 +211,28 @@ export default function PastoralAIAgentDashboard() {
                 })}
               </div>
             </div>
+
+            {/* Kartu Pintasan Halaman Simulator WhatsApp */}
+            <div className="bg-white border border-neutral-200 rounded-xl p-6 shadow-sm">
+              <h2 className="text-base font-bold text-neutral-950">
+                Uji Input WhatsApp Jemaat
+              </h2>
+              <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
+                Simulator pengiriman pesan WhatsApp kini berada di halaman terpisah agar tampilan dashboard tim pastoral tetap fokus.
+              </p>
+              <Link
+                href="/simulator"
+                className="mt-4 inline-flex items-center justify-center w-full py-2.5 px-4 bg-neutral-950 text-white text-sm font-semibold rounded-lg hover:bg-neutral-800 transition"
+              >
+                Buka Halaman Simulasi WhatsApp →
+              </Link>
+            </div>
           </div>
 
           {/* Kolom Kanan: Data Permohonan Doa Teranonimkan */}
-          <div className="lg:col-span-7">
+          <div className="lg:col-span-8">
             <div className="bg-white border border-neutral-200 rounded-xl p-6 shadow-sm h-full flex flex-col">
-              <div className="flex items-center justify-between mb-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <div>
                   <h2 className="text-base font-bold text-neutral-950">
                     Log Permohonan Doa Teranonimkan ({prayers.length})
@@ -395,6 +241,14 @@ export default function PastoralAIAgentDashboard() {
                     Identitas asli jemaat otomatis dihapus oleh AI Agent sebelum masuk ke database.
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={refreshDashboardData}
+                  disabled={refreshing}
+                  className="px-3 py-1.5 text-xs font-semibold border border-neutral-300 text-neutral-800 rounded-lg hover:bg-neutral-100 disabled:opacity-50 transition"
+                >
+                  {refreshing ? 'Memuat...' : 'Muat Ulang'}
+                </button>
               </div>
 
               {loadingData ? (
@@ -403,7 +257,11 @@ export default function PastoralAIAgentDashboard() {
                 <div className="border border-dashed border-neutral-300 rounded-lg p-10 text-center my-auto">
                   <p className="text-sm font-medium text-neutral-700">Belum ada permohonan doa masuk.</p>
                   <p className="text-xs text-neutral-500 mt-1">
-                    Gunakan panel Simulasi WhatsApp di sebelah kiri untuk menguji AI Agent.
+                    Buka halaman{' '}
+                    <Link href="/simulator" className="font-semibold text-neutral-900 underline">
+                      Simulasi WhatsApp
+                    </Link>{' '}
+                    untuk menguji AI Agent.
                   </p>
                 </div>
               ) : (
