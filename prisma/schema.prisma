@@ -1,0 +1,37 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model PrayerRequest {
+  id             String          @id @default(cuid())
+  senderHash     String          // Hash nomor WA demi menjaga privasi jemaat
+  category       String          // Ekonomi, Kesehatan, Keluarga, Pekerjaan, Kesehatan Mental
+  urgency        String          // Rendah, Sedang, Kritis
+  anonymizedText String          @db.Text
+  status         String          @default("BELUM_DIDOAKAN")
+  createdAt      DateTime        @default(now())
+  emergencyAlert EmergencyAlert?
+}
+
+model EmergencyAlert {
+  id              String        @id @default(cuid())
+  prayerRequestId String        @unique
+  prayerRequest   PrayerRequest @relation(fields: [prayerRequestId], references: [id], onDelete: Cascade)
+  reason          String        @db.Text
+  isResolved      Boolean       @default(false)
+  createdAt       DateTime      @default(now())
+}
+
+model SermonRecommendation {
+  id               String   @id @default(cuid())
+  periodLabel      String
+  totalPrayers     Int
+  dominantCategory String
+  trendSummary     String   @db.Text
+  suggestedThemes  Json
+  createdAt        DateTime @default(now())
+}
