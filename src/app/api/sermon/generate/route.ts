@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { GoogleGenAI, Type } from '@google/genai';
+import { Type } from '@google/genai';
 import { prisma } from '@/lib/prisma';
+import { generateContentWithFallback } from '@/lib/gemini';
 import { getErrorMessage } from '@/lib/prayer';
-
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
 export async function POST(req: NextRequest) {
   try {
@@ -37,9 +36,8 @@ export async function POST(req: NextRequest) {
       pergumulan: p.anonymizedText,
     }));
 
-    // Minta AI Agent menghasilkan analisis & rekomendasi terstruktur
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.5-flash-lite',
+    // Minta AI Agent menghasilkan analisis & rekomendasi terstruktur (dengan auto-fallback model bila 503/429)
+    const { response, modelUsed } = await generateContentWithFallback({
       contents: `Berikut adalah ${prayers.length} data permohonan doa jemaat yang sudah dianonimkan:\n${JSON.stringify(datasetRingkas)}`,
       config: {
         systemInstruction: `Kamu adalah Asisten Riset Pastoral gereja. Analisis kumpulan permohonan doa jemaat tersebut dan susun rekomendasi tema khotbah Minggu yang relevan, teologis, dan aplikatif untuk menjawab pergumulan nyata jemaat.`,
@@ -90,6 +88,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      modelUsed,
       recommendation: savedRecommendation,
     });
   } catch (error: unknown) {
