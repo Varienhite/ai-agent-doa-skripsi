@@ -54,6 +54,13 @@ const notifDaruratTool: FunctionDeclaration = {
   },
 };
 
+export async function GET() {
+  return NextResponse.json({
+    ok: true,
+    service: 'Pastoral AI Agent WhatsApp Webhook',
+  });
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as Record<string, unknown>;
